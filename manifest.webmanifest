@@ -1,0 +1,15 @@
+{
+  "name": "Court rotation",
+  "short_name": "Courts",
+  "description": "Fair court rotation and Mexicano for padel, tennis and badminton.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#2560a8",
+  "theme_color": "#2560a8",
+  "icons": [
+    {"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}

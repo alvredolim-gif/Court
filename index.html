@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Court rotation</title>
+<meta name="claude:search" content="A court rotation manager for padel, tennis and badminton sessions. In rotation mode it fills each court with whoever has played the fewest games and mixes partners; in Mexicano mode players enter scores (24-point matches or tennis sets) and each round regroups courts by ranking, pairing 1st and 4th against 2nd and 3rd. Courts are drawn as small blue court diagrams with team names, score inputs, a leaderboard, a bench queue and a match log. Similar to Americano/Mexicano padel scheduling apps.">
+<meta name="theme-color" content="#2560a8">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Courts">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef3ea,#0e1822);--card:light-dark(#ffffff,#16242f);--ink:light-dark(#11202b,#e7eef3);--mute:light-dark(#5b6b75,#93a4b0);--line:light-dark(#d6dfd2,#243644);--court:#2560a8;--court2:#1d4f8c;--ball:#d4ee3c;--warn:light-dark(#c2410c,#ff8a4c);--ok:light-dark(#2f7d32,#8fd694)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-weight:800;line-height:1.05;margin:0}
+button{font:inherit;cursor:pointer;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.go{background:var(--ball);color:#11202b;border:0;font-weight:800}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--court);color:#fff;padding:22px 0 18px}
+header h1{font-size:clamp(32px,6vw,48px)}
+header p{margin:6px 0 16px;opacity:.88;max-width:62ch}
+.bar{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}
+.seg{display:flex;flex-wrap:wrap;background:rgba(0,0,0,.22);border-radius:12px;padding:3px;gap:3px}
+.seg button{border:0;background:transparent;color:#fff;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--ball);color:#11202b;font-weight:800}
+.seg.mode button[aria-pressed=true]{background:#fff;color:var(--court)}
+.step{display:flex;align-items:center;gap:8px;color:#fff}
+.step button{background:rgba(0,0,0,.22);border:0;color:#fff;width:44px;padding:0;font-size:20px}
+.step b{min-width:1.2em;text-align:center;font-size:20px}
+</style>
+<header>
+  <div class="wrap">
+    <h1>Court rotation</h1>
+    <p id="intro"></p>
+    <div class="bar" style="margin-bottom:10px">
+      <div class="seg mode" id="mode" role="group" aria-label="Mode"></div>
+      <div class="seg" id="scoring" role="group" aria-label="Scoring"></div>
+      <div class="seg" id="setto" role="group" aria-label="Set length"></div>
+    </div>
+    <div class="bar">
+      <div class="seg" id="sport" role="group" aria-label="Sport"></div>
+      <div class="seg" id="format" role="group" aria-label="Format"></div>
+      <div class="step"><span>Courts</span><button data-act="courts" data-v="-1" aria-label="Fewer courts">−</button><b id="ncourts">1</b><button data-act="courts" data-v="1" aria-label="More courts">+</button></div>
+    </div>
+  </div>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px;padding-block:20px}
+@media(max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+.courts{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;align-content:start}
+.ct{background:var(--card);border-radius:16px;padding:12px;border:1px solid var(--line)}
+.ct h2{font-size:18px;margin:2px 4px 10px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.ct h2 small{font-weight:400;color:var(--mute);font-size:13px}
+.pitch{position:relative;aspect-ratio:1/1.15;background:var(--court);border-radius:8px;border:3px solid #fff;display:grid;grid-template-rows:1fr 1fr;overflow:hidden}
+.pitch::after{content:"";position:absolute;left:-3px;right:-3px;top:50%;height:4px;margin-top:-2px;background:#fff;box-shadow:0 0 0 2px var(--court2)}
+.half{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;padding:10px;color:#fff}
+.half+.half{background:var(--court2)}
+.pl{font-weight:800;font-size:clamp(17px,2.4vw,22px);text-align:center;overflow-wrap:anywhere;line-height:1.15}
+.pl small{font-weight:400;opacity:.75;font-size:13px;margin-left:4px}
+.empty{grid-row:1/3;display:flex;align-items:center;justify-content:center;color:#fff;opacity:.9;text-align:center;padding:16px;z-index:1}
+.acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.acts .go{flex:1}
+.score{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;margin-top:10px}
+.score input{text-align:center;font-weight:800;font-size:22px;min-height:48px;width:100%}
+.score span{font-weight:800;color:var(--mute)}
+.vmsg{font-size:13px;margin:6px 2px 0;color:var(--mute);min-height:20px}
+.vmsg.bad{color:var(--warn)}.vmsg.good{color:var(--ok)}
+.flash{min-height:24px;color:var(--warn);font-weight:600;margin:0 0 6px}
+.sit{margin:14px 0 0;color:var(--mute)}
+.sit b{color:var(--ink)}
+</style>
+<main class="wrap">
+  <section>
+    <p class="flash" id="flash" aria-live="polite"></p>
+    <div class="courts" id="courts"></div>
+    <p class="sit" id="sit"></p>
+    <div class="acts" id="rotActs" style="margin-top:16px">
+      <button data-act="fillall" class="go">Fill all free courts</button>
+      <button data-act="auto" id="auto" aria-pressed="true">Auto-refill: on</button>
+      <button data-act="undo" class="undo">Undo</button>
+    </div>
+    <div class="acts" id="mexActs" style="margin-top:16px">
+      <button data-act="round" id="roundBtn" class="go"></button>
+      <button data-act="saveonly" id="saveOnly">Save scores only</button>
+      <button data-act="cancelround" id="cancelRound">Cancel round</button>
+      <button data-act="undo" class="undo">Undo</button>
+    </div>
+  </section>
+
+<style>
+aside{display:grid;gap:16px;align-content:start}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.box h2{font-size:20px;margin-bottom:10px}
+.fair{font-size:14px;color:var(--mute);margin:-4px 0 10px}
+.fair b{color:var(--ink)}
+form{display:flex;gap:8px;margin-bottom:12px}
+input{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px}
+form input{flex:1}
+form button{background:var(--court);color:#fff;border:0;font-weight:600}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center}
+.nm{font-weight:600;overflow-wrap:anywhere}
+.nm small{font-weight:400;color:var(--mute)}
+.gb{height:6px;border-radius:3px;background:var(--line);margin-top:3px;overflow:hidden}
+.gb i{display:block;height:100%;background:var(--court)}
+.row button{min-height:40px;padding:0 10px;font-size:14px}
+.tag{font-size:12px;font-weight:800;background:var(--ball);color:#11202b;border-radius:6px;padding:1px 6px;margin-left:4px}
+.tag.on{background:var(--court);color:#fff}
+.tag.rest{background:var(--line);color:var(--mute)}
+.q li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.q li:last-child{border:0}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;padding:4px 6px;border-bottom:1px solid var(--line)}
+td{padding:7px 6px;border-bottom:1px solid var(--line)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.top td{font-weight:800}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+.tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.tools button{font-size:14px}
+details summary{cursor:pointer;font-weight:800;font-size:18px;min-height:44px;display:flex;align-items:center}
+.log li{font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}
+.log span{color:var(--mute)}
+</style>
+  <aside>
+    <div class="box" id="boardBox">
+      <h2>Leaderboard</h2>
+      <p class="fair" id="boardNote"></p>
+      <table><thead><tr><th class="n">#</th><th>Player</th><th class="n" id="avgHead">Avg</th><th class="n">Played</th><th class="n">Won</th></tr></thead><tbody id="board"></tbody></table>
+    </div>
+    <div class="box" id="queueBox">
+      <h2>Up next</h2>
+      <ul class="q" id="queue"></ul>
+    </div>
+    <div class="box">
+      <h2>Players</h2>
+      <p class="fair" id="fair"></p>
+      <form id="add"><input id="newname" placeholder="Add a player" autocomplete="off" aria-label="Player name"><button>Add</button></form>
+      <ul id="players"></ul>
+      <p class="note" id="samplenote">Sample names. Clear them and add your group.</p>
+      <p class="note">Late arrivals and players back from a rest start at the group's lowest game count, so nobody gets a run of games to "catch up".</p>
+      <div class="tools">
+        <button data-act="reset" id="reset">New session (keep players)</button>
+        <button data-act="clear" id="clear">Clear all players</button>
+      </div>
+    </div>
+    <div class="box">
+      <details><summary>Match log</summary><ul class="log" id="log"></ul></details>
+    </div>
+  </aside>
+</main>
+
+<script>
+{
+const KEY='court-rotation-v1';
+const SPORTS={padel:{label:'Padel',f:['doubles']},tennis:{label:'Tennis',f:['singles','doubles']},badminton:{label:'Badminton',f:['singles','doubles']}};
+const SCORING={p24:{label:'24 points',unit:'pts',hint:'Points. Both sides add up to 24.'},set:{label:'Tennis set',unit:'games'}};
+const hint=()=>S.scoring==='p24'?SCORING.p24.hint:`Games. First to ${S.setTo} wins, so the score is ${S.setTo}–0 up to ${S.setTo}–${S.setTo-1}.`;
+const SAMPLE=['Bob','Abi','Kevin','Sari','Dimas','Rina','Yoga'];
+const uid=()=>Math.random().toString(36).slice(2,9);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const newP=(name,g=0,last=0)=>({id:uid(),name,g,last,rest:false,pts:0,pa:0,mx:0,w:0});
+const fresh=()=>({mode:'rotation',scoring:'p24',sport:'padel',format:'doubles',courts:[null],players:SAMPLE.map(n=>newP(n)),p:{},o:{},tick:0,log:[],auto:true,sample:true,round:0,setTo:5});
+let S, undo=[];
+const pk=(x,y)=>x<y?x+'|'+y:y+'|'+x;
+const per=()=>S.format==='doubles'?4:2;
+const byId=id=>S.players.find(p=>p.id===id);
+const onCourt=()=>new Set(S.courts.flatMap(m=>m?[...m.a,...m.b]:[]));
+const active=()=>S.players.filter(p=>!p.rest);
+const minG=()=>{const a=active();return a.length?Math.min(...a.map(p=>p.g)):0};
+const busy=()=>S.courts.some(Boolean);
+const mex=()=>S.mode==='mexicano';
+const recorded=()=>S.players.some(p=>p.mx>0);
+
+function norm(s){
+  const f=fresh();for(const k in f)if(s[k]===undefined)s[k]=f[k];
+  s.players.forEach(p=>{for(const k of['pts','pa','mx','w'])p[k]??=0});
+  return s;
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function snap(){undo.push(JSON.stringify(S));if(undo.length>30)undo.shift()}
+let ft;function flash(t){$('flash').textContent=t;clearTimeout(ft);ft=setTimeout(()=>$('flash').textContent='',4500)}
+const inc=(o,k)=>o[k]=(o[k]||0)+1;
+const nm=ids=>ids.map(id=>byId(id)?.name||'?').join(' & ');
+const now=()=>new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+
+/* ---------- ranking (Mexicano) ---------- */
+function meanAvg(){const r=S.players.filter(p=>p.mx);return r.length?r.reduce((s,p)=>s+p.pts/p.mx,0)/r.length:0}
+const avg=(p,m)=>p.mx?p.pts/p.mx:m;
+const diff=p=>p.mx?(p.pts-p.pa)/p.mx:0;
+function ranked(list,rand){
+  const m=meanAvg();
+  return list.map(p=>({p,r:rand?Math.random():0})).sort((x,y)=>avg(y.p,m)-avg(x.p,m)||diff(y.p)-diff(x.p)||y.p.w-x.p.w||x.r-y.r||x.p.name.localeCompare(y.p.name)).map(x=>x.p);
+}
+
+/* ---------- rotation picking ---------- */
+function bench(){
+  const on=onCourt();
+  return active().filter(p=>!on.has(p.id)).map(p=>({p,r:Math.random()}))
+    .sort((x,y)=>x.p.g-y.p.g||x.p.last-y.p.last||x.r-y.r).map(x=>x.p);
+}
+const meet=(x,y)=>(S.p[pk(x,y)]||0)+(S.o[pk(x,y)]||0);
+function pick(n){
+  const b=bench();if(b.length<n)return null;
+  const k=b[n-1];
+  const sure=b.filter(p=>p.g<k.g||(p.g===k.g&&p.last<k.last));
+  const pool=b.filter(p=>p.g===k.g&&p.last===k.last);
+  const need=n-sure.length;
+  if(pool.length<=need)return [...sure,...pool].slice(0,n).map(p=>p.id);
+  let best=null,bs=1e9;
+  for(let t=0;t<60;t++){
+    const c=[...pool].sort(()=>Math.random()-.5).slice(0,need);
+    const ids=[...sure,...c].map(p=>p.id);
+    let s=0;for(let i=0;i<ids.length;i++)for(let j=i+1;j<ids.length;j++)s+=meet(ids[i],ids[j]);
+    if(s<bs){bs=s;best=ids}
+  }
+  return best;
+}
+function split(ids){
+  if(ids.length===2)return{a:[ids[0]],b:[ids[1]]};
+  const opts=[[[0,1],[2,3]],[[0,2],[1,3]],[[0,3],[1,2]]].sort(()=>Math.random()-.5);
+  let best,bs=1e9;
+  for(const [A,B] of opts){
+    const a=A.map(i=>ids[i]),b=B.map(i=>ids[i]);
+    let s=3*((S.p[pk(a[0],a[1])]||0)+(S.p[pk(b[0],b[1])]||0));
+    for(const x of a)for(const y of b)s+=S.o[pk(x,y)]||0;
+    if(s<bs){bs=s;best={a,b}}
+  }
+  return best;
+}
+function fill(ci,quiet){
+  if(S.courts[ci])return true;
+  const ids=pick(per());
+  if(!ids){if(!quiet)flash(`Not enough players on the bench for court ${ci+1} (need ${per()}).`);return false}
+  ids.forEach(id=>byId(id).g++);
+  S.courts[ci]={...split(ids),sa:'',sb:''};return true;
+}
+function countPairs(m){
+  if(m.a.length===2){inc(S.p,pk(...m.a));inc(S.p,pk(...m.b))}
+  for(const x of m.a)for(const y of m.b)inc(S.o,pk(x,y));
+}
+function finish(ci){
+  const m=S.courts[ci];if(!m)return;
+  const scored=!blank(m);
+  if(scored&&!valid(m))return flash(`Court ${ci+1}: fix the score or clear both boxes.`);
+  snap();S.tick++;
+  [...m.a,...m.b].forEach(id=>{const p=byId(id);if(p)p.last=S.tick});
+  countPairs(m);if(scored)record(m,ci);
+  S.log.unshift({t:now(),c:ci+1,a:nm(m.a),b:nm(m.b),s:scored?`${m.sa}–${m.sb}`:''});S.log=S.log.slice(0,150);
+  S.courts[ci]=null;
+  if(S.auto)fill(ci);
+  commit();
+}
+function cancel(ci){const m=S.courts[ci];if(!m)return;snap();[...m.a,...m.b].forEach(id=>{const p=byId(id);if(p)p.g=Math.max(0,p.g-1)});S.courts[ci]=null;commit()}
+
+/* ---------- Mexicano rounds ---------- */
+function startRound(){
+  if(busy())return false;
+  const n=Math.min(S.courts.length,Math.floor(active().length/per()))*per();
+  if(n<per()){flash(`Need at least ${per()} players who aren't resting.`);return false}
+  const who=active().map(p=>({p,r:Math.random()})).sort((x,y)=>x.p.g-y.p.g||x.p.last-y.p.last||x.r-y.r).slice(0,n).map(x=>x.p);
+  const order=ranked(who,true);
+  for(let c=0;c*per()<n;c++){
+    const g=order.slice(c*per(),c*per()+per()).map(p=>p.id);
+    g.forEach(id=>byId(id).g++);
+    S.courts[c]=per()===4?{a:[g[0],g[3]],b:[g[1],g[2]],sa:'',sb:''}:{a:[g[0]],b:[g[1]],sa:'',sb:''};
+  }
+  return true;
+}
+function valid(m){
+  const a=m.sa,b=m.sb;
+  if(a===''||b===''||a==null||b==null)return false;
+  if(S.scoring==='p24')return a+b===24;
+  return Math.max(a,b)===S.setTo&&Math.min(a,b)<S.setTo;
+}
+function vText(m){
+  if(blank(m))return['',mex()?'Enter the score':'Score optional. Leave blank to skip the leaderboard'];
+  if(m.sa===''||m.sb===''||m.sa==null||m.sb==null)return['bad','Fill in both sides'];
+  if(valid(m))return['good',m.sa>m.sb?'Top team wins':m.sb>m.sa?'Bottom team wins':'Draw'];
+  return['bad',S.scoring==='p24'?`Adds up to ${m.sa+m.sb}, should be 24`:`One side needs exactly ${S.setTo}, the other less`];
+}
+function record(m,ci){
+  const side=(ids,own,opp)=>ids.forEach(id=>{const p=byId(id);if(!p)return;p.pts+=own;p.pa+=opp;p.mx++;if(own>opp)p.w++});
+  side(m.a,m.sa,m.sb);side(m.b,m.sb,m.sa);
+}
+const blank=m=>(m.sa===''||m.sa==null)&&(m.sb===''||m.sb==null);
+function saveRound(next){
+  if(!busy())return;
+  if(!S.courts.every(m=>!m||valid(m)))return flash('Fix the scores marked in orange first.');
+  snap();S.tick++;
+  S.courts.forEach((m,i)=>{
+    if(!m)return;
+    record(m,i);[...m.a,...m.b].forEach(id=>{const p=byId(id);if(p)p.last=S.tick});countPairs(m);
+    S.log.unshift({t:now(),c:i+1,a:nm(m.a),b:nm(m.b),s:`${m.sa}–${m.sb}`,r:S.round+1});
+  });
+  S.log=S.log.slice(0,150);
+  S.courts=S.courts.map(()=>null);S.round++;
+  if(next)startRound();
+  commit();
+}
+function cancelRound(){snap();S.courts.forEach(m=>{if(m)[...m.a,...m.b].forEach(id=>{const p=byId(id);if(p)p.g=Math.max(0,p.g-1)})});S.courts=S.courts.map(()=>null);commit()}
+
+function commit(){save();render()}
+
+/* ---------- render ---------- */
+function render(){
+  const M=mex();
+  $('intro').innerHTML=M?'Each round is ranked by <b>average '+SCORING[S.scoring].unit+' per match</b>. The top players share court 1, and on each court 1st &amp; 4th play 2nd &amp; 3rd. Whoever has played least plays next, so sitting out costs you nothing.':'Fewest games plays next. Partners and opponents get mixed up. Enter the score if you want it on the leaderboard, then tap <b>Done</b> and the court refills on its own.';
+  $('mode').innerHTML=[['rotation','Rotation'],['mexicano','Mexicano']].map(([k,l])=>`<button data-act="mode" data-v="${k}" aria-pressed="${S.mode===k}">${l}</button>`).join('');
+  $('scoring').innerHTML=Object.entries(SCORING).map(([k,v])=>`<button data-act="scoring" data-v="${k}" aria-pressed="${S.scoring===k}">${v.label}</button>`).join('');
+  $('setto').hidden=S.scoring!=='set';
+  $('setto').innerHTML=[3,5,7].map(n=>`<button data-act="setto" data-v="${n}" aria-pressed="${S.setTo===n}">First to ${n}</button>`).join('');
+  $('sport').innerHTML=Object.entries(SPORTS).map(([k,v])=>`<button data-act="sport" data-v="${k}" aria-pressed="${S.sport===k}">${v.label}</button>`).join('');
+  $('format').innerHTML=SPORTS[S.sport].f.map(f=>`<button data-act="format" data-v="${f}" aria-pressed="${S.format===f}">${f[0].toUpperCase()+f.slice(1)}</button>`).join('');
+  $('ncourts').textContent=S.courts.length;
+
+  const rk=ranked(S.players.filter(p=>p.mx||!p.rest));
+  const pos=new Map(rk.map((p,i)=>[p.id,i+1]));
+  const showRank=recorded();
+  const nameEl=id=>`<div class="pl">${esc(byId(id)?.name||'?')}${showRank?`<small>#${pos.get(id)}</small>`:''}</div>`;
+
+  $('courts').innerHTML=S.courts.map((m,i)=>{
+    const pitch=`<div class="pitch">${m?`<div class="half">${m.a.map(nameEl).join('')}</div><div class="half">${m.b.map(nameEl).join('')}</div>`:`<div class="empty">${M?(busy()?'Not used this round':'Waiting for the round to start'):'Free court'}</div>`}</div>`;
+    if(M){
+      const sc=m?scoreBox(m,i):'';
+      return `<div class="ct"><h2>Court ${i+1}<small>${m?(i===0&&recorded()?'Top court':'Round '+(S.round+1)):'Free'}</small></h2>${pitch}${sc}</div>`;
+    }
+    return `<div class="ct"><h2>Court ${i+1}<small>${m?'Playing':'Free'}</small></h2>${pitch}${m?scoreBox(m,i):''}
+      <div class="acts">${m?`<button class="go" data-act="done" data-v="${i}">Done</button><button data-act="cancel" data-v="${i}">Cancel</button>`:`<button class="go" data-act="fill" data-v="${i}">Fill court</button>`}</div></div>`;
+  }).join('');
+
+  $('rotActs').hidden=M;$('mexActs').hidden=!M;
+  const on=onCourt();
+  if(M){
+    const sitting=active().filter(p=>!on.has(p.id));
+    $('sit').innerHTML=(busy()&&sitting.length?`Sitting out round ${S.round+1}: <b>${sitting.map(p=>esc(p.name)).join(', ')}</b>`:(!busy()?`${S.round?S.round+' round'+(S.round>1?'s':'')+' played. ':''}${hint()}`:''))+evenText();
+    updateRoundUI();
+  }else $('sit').textContent='';
+
+  $('boardBox').hidden=false;$('queueBox').hidden=M;
+  {
+    $('avgHead').textContent='Avg '+SCORING[S.scoring].unit;
+    const m=meanAvg();
+    $('board').innerHTML=rk.map((p,i)=>`<tr class="${i<1&&p.mx?'top':''}"><td class="n">${i+1}</td><td>${esc(p.name)}${p.rest?' <span class="tag rest">Resting</span>':''}</td><td class="n">${p.mx?(p.pts/p.mx).toFixed(1):'–'}</td><td class="n">${p.mx}</td><td class="n">${p.w}</td></tr>`).join('');
+    $('boardNote').textContent=recorded()?'Ranked by average per scored match, then by average margin. Players with no scored matches sit at the group average.':(M?'Round 1 is drawn at random. Rankings start after the first scores are in.':'Enter scores on finished courts to fill this in. Only scored matches count.');
+  }
+  if(!M){
+    const b=bench();
+    const free=S.courts.filter(m=>!m).length, slots=Math.max(free,1)*per();
+    $('queue').innerHTML=b.length?b.map((p,i)=>`<li><span>${esc(p.name)}${i<slots?'<span class="tag">Next</span>':''}</span><span style="color:var(--mute)">${p.g} played</span></li>`).join(''):'<li><span style="color:var(--mute)">Nobody waiting</span></li>';
+  }
+
+  const mx=Math.max(1,...S.players.map(p=>p.g));
+  $('players').innerHTML=S.players.map(p=>`<li class="row"><div><div class="nm">${esc(p.name)} <small>${p.g} game${p.g===1?'':'s'}</small>${on.has(p.id)?'<span class="tag on">On court</span>':''}${p.rest?'<span class="tag rest">Resting</span>':''}</div><div class="gb"><i style="width:${p.g/mx*100}%"></i></div></div>
+    <button data-act="rest" data-v="${p.id}" ${on.has(p.id)?'disabled':''}>${p.rest?'Back in':'Rest'}</button>
+    <button data-act="del" data-v="${p.id}" aria-label="Remove ${esc(p.name)}" ${on.has(p.id)?'disabled':''}>✕</button></li>`).join('')||'<li class="note">No players yet.</li>';
+  const a=active();
+  if(a.length){const lo=Math.min(...a.map(p=>p.g)),hi=Math.max(...a.map(p=>p.g));
+    $('fair').innerHTML=`${a.length} playing today · ${per()} per court · spread <b>${hi-lo} game${hi-lo===1?'':'s'}</b>${hi-lo<=1?' (as even as it gets)':''}`;
+  }else $('fair').textContent='';
+  $('samplenote').hidden=!S.sample;
+  document.querySelectorAll('.undo').forEach(b=>b.disabled=!undo.length);
+  $('auto').textContent='Auto-refill: '+(S.auto?'on':'off');$('auto').setAttribute('aria-pressed',S.auto);
+  $('log').innerHTML=S.log.map(l=>`<li><span>${esc(l.t)} · ${l.r?'Round '+l.r+' · ':''}Court ${l.c}</span><br>${esc(l.a)} vs ${esc(l.b)}${l.s?` <b>${esc(l.s)}</b>`:''}</li>`).join('')||'<li><span>No finished matches yet</span></li>';
+}
+function evenText(){
+  const a=active().map(p=>p.g),n=a.length;
+  const slots=Math.min(S.courts.length,Math.floor(n/per()))*per();
+  if(slots<per())return '';
+  if(slots===n)return '<br>Everyone plays every round, so games stay equal whenever you stop.';
+  const eq=x=>x.every(v=>v===x[0]);
+  let r=0;
+  while(!eq(a)&&r<100){a.sort((x,y)=>x-y);for(let i=0;i<slots;i++)a[i]++;r++}
+  const live=busy(), base=S.round+(live?1:0), at=base+r;
+  if(r===0)return live?`<br>After this round <b>everyone has played the same number of games</b>. Good place to stop.`:`<br><b>Everyone has played the same number of games right now.</b> Good place to stop.`;
+  return `<br>Everyone is level again after <b>round ${at}</b> (${r} more round${r>1?'s':''}${live?' after this one':''}). Stop there so nobody leaves a game short.`;
+}
+function scoreBox(m,i){
+  const u=SCORING[S.scoring].unit,mx=S.scoring==='p24'?24:S.setTo,[c,t]=vText(m);
+  const inp=k=>`<input id="${k}${i}" data-sc="${k}" data-i="${i}" type="number" inputmode="numeric" min="0" max="${mx}" value="${m[k]??''}" aria-label="Court ${i+1} ${k==='sa'?'top':'bottom'} team ${u}">`;
+  return `<div class="score">${inp('sa')}<span>–</span>${inp('sb')}</div><p class="vmsg ${c}" id="v${i}">${t}</p>`;
+}
+function updateRoundUI(){
+  const live=busy(), ok=live&&S.courts.every(m=>!m||valid(m));
+  $('roundBtn').textContent=live?`Save scores & start round ${S.round+2}`:`Start round ${S.round+1}`;
+  $('roundBtn').disabled=live&&!ok;
+  $('saveOnly').hidden=!live;$('saveOnly').disabled=!ok;
+  $('cancelRound').hidden=!live;
+  S.courts.forEach((m,i)=>{if(!m)return;const el=$('v'+i);if(!el)return;const [c,t]=vText(m);el.className='vmsg '+c;el.textContent=t});
+}
+
+/* ---------- events ---------- */
+let armed=null,at;
+function arm(id,label,fn){
+  if(armed===id){armed=null;clearTimeout(at);fn();return}
+  armed=id;const el=$(id),old=el.textContent;el.textContent=label;
+  at=setTimeout(()=>{armed=null;el.textContent=old},3000);
+}
+function minGExcept(id){const a=active().filter(p=>p.id!==id);return a.length?Math.min(...a.map(p=>p.g)):0}
+function resetStats(){S.players.forEach(p=>{p.g=0;p.last=0;p.pts=0;p.pa=0;p.mx=0;p.w=0});S.courts=S.courts.map(()=>null);S.p={};S.o={};S.log=[];S.tick=0;S.round=0}
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('[data-act]');if(!t||t.disabled)return;
+  const v=t.dataset.v,act=t.dataset.act;
+  const lockMsg='Finish or cancel the matches on court first.';
+  if(act==='mode'){if(v===S.mode)return;if(busy())return flash(lockMsg);snap();S.mode=v;commit()}
+  else if(act==='scoring'){if(v===S.scoring)return;if(busy())return flash(lockMsg);if(recorded())return flash('Points and set games can\'t be mixed in one ranking. Start a new session to switch scoring.');snap();S.scoring=v;commit()}
+  else if(act==='setto'){const n=+v;if(n===S.setTo)return;if(busy())return flash(lockMsg);if(recorded())return flash('Sets of different lengths can\'t share one ranking. Start a new session to change it.');snap();S.setTo=n;commit()}
+  else if(act==='sport'){if(v===S.sport)return;if(busy())return flash(lockMsg);snap();S.sport=v;if(!SPORTS[v].f.includes(S.format))S.format=SPORTS[v].f[0];commit()}
+  else if(act==='format'){if(v===S.format)return;if(busy())return flash(lockMsg);snap();S.format=v;commit()}
+  else if(act==='courts'){const d=+v;if(d>0&&S.courts.length<8){snap();S.courts.push(null)}else if(d<0&&S.courts.length>1){if(S.courts.at(-1))return flash('The last court still has a match on it.');snap();S.courts.pop()}commit()}
+  else if(act==='fill'){snap();if(fill(+v))commit();else undo.pop()}
+  else if(act==='fillall'){snap();let any=false,ok=true;S.courts.forEach((m,i)=>{if(!m){if(fill(i,true))any=true;else ok=false}});if(!any){undo.pop();flash(S.courts.every(Boolean)?'All courts are busy.':`Not enough players on the bench (need ${per()} per court).`)}else{if(!ok)flash('Filled what I could. Not enough players for every court.');commit()}}
+  else if(act==='done')finish(+v);
+  else if(act==='cancel')cancel(+v);
+  else if(act==='round'){if(busy())saveRound(true);else{snap();if(startRound())commit();else undo.pop()}}
+  else if(act==='saveonly')saveRound(false);
+  else if(act==='cancelround')arm('cancelRound','Tap again to cancel',cancelRound);
+  else if(act==='undo'){if(undo.length){S=JSON.parse(undo.pop());commit()}}
+  else if(act==='auto'){S.auto=!S.auto;commit()}
+  else if(act==='rest'){const p=byId(v);snap();if(p.rest){p.rest=false;p.g=Math.max(p.g,minGExcept(p.id));p.last=S.tick}else p.rest=true;commit()}
+  else if(act==='del'){snap();S.players=S.players.filter(p=>p.id!==v);commit()}
+  else if(act==='reset')arm('reset','Tap again to reset scores',()=>{snap();resetStats();commit()});
+  else if(act==='clear')arm('clear','Tap again to clear players',()=>{snap();S.players=[];resetStats();S.sample=false;commit()});
+});
+document.addEventListener('input',e=>{
+  const t=e.target;if(!t.dataset||!t.dataset.sc)return;
+  const i=+t.dataset.i,side=t.dataset.sc,m=S.courts[i];if(!m)return;
+  const v=t.value===''?'':Math.max(0,Math.floor(+t.value));
+  m[side]=v;
+  if(S.scoring==='p24'&&v!==''&&v<=24){const o=side==='sa'?'sb':'sa';m[o]=24-v;const el=$(o+i);if(el)el.value=m[o]}
+  save();updateRoundUI();
+});
+$('add').addEventListener('submit',e=>{
+  e.preventDefault();const n=$('newname').value.trim();if(!n)return;
+  if(S.players.some(p=>p.name.toLowerCase()===n.toLowerCase()))return flash(`${n} is already on the list.`);
+  snap();S.players.push(newP(n.slice(0,30),minG(),S.tick));
+  $('newname').value='';commit();$('newname').focus();
+});
+
+function start(d){
+  S=d&&Array.isArray(d.players)?d:null;
+  if(!S){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}}
+  S=S&&Array.isArray(S.players)?norm(S):fresh();
+  render();
+}
+window.claude?.hot?.snapshot?.(()=>S);
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+<script>if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));</script>
+</body>
+</html>
